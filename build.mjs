@@ -25,7 +25,7 @@ const FONTS = [
   { file: 'CormorantGaramond-Italic.latin.woff2', family: 'Cormorant Garamond', weight: '400', style: 'italic' },
 ];
 const MUSIC_TYPES = { '.mp3': 'audio/mpeg', '.m4a': 'audio/mp4', '.aac': 'audio/aac', '.wav': 'audio/wav' };
-const MUSIC_LIMIT = 3.5 * 1024 * 1024; // bigger files get shrunk to AAC 128 kbps with macOS afconvert
+const MUSIC_LIMIT = 3.5 * 1024 * 1024; // bigger songs get re-encoded with macOS afconvert (AAC, or HE-AAC if long)
 
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const mb = n => (n / 1024 / 1024).toFixed(2) + ' MB';
@@ -83,16 +83,22 @@ async function loadMusic() {
   let file = P('private', name), ext = path.extname(name).toLowerCase();
   let size = (await stat(file)).size;
   if (size > MUSIC_LIMIT || ext === '.wav') {
-    const out = P('private', '.cache', 'music.m4a');
+    // Short songs: AAC 128 kbps. Long songs (where that would still be heavy): HE-AAC 64 kbps,
+    // which sounds close to 128 kbps on a phone at half the size.
+    const info = spawnSync('afinfo', [file], { encoding: 'utf8' }).stdout || '';
+    const secs = Number((info.match(/estimated duration:\s*([\d.]+)/) || [])[1]) || 0;
+    const [codec, bps, label] = secs && secs * 128000 / 8 > MUSIC_LIMIT ? ['aach', 64000, 'HE-AAC 64 kbps'] : ['aac', 128000, 'AAC 128 kbps'];
+    const out = P('private', '.cache', `music-${codec}-${bps / 1000}.m4a`);
     await mkdir(path.dirname(out), { recursive: true });
     const fresh = existsSync(out) && (await stat(out)).mtimeMs > (await stat(file)).mtimeMs;
     if (!fresh) {
-      let r = spawnSync('afconvert', ['-f', 'm4af', '-d', 'aac', '-b', '128000', file, out], { encoding: 'utf8' });
+      let r = spawnSync('afconvert', ['-f', 'm4af', '-d', codec, '-b', String(bps), file, out], { encoding: 'utf8' });
       if (r.status !== 0) r = spawnSync('afconvert', ['-f', 'm4af', '-d', 'aac', file, out], { encoding: 'utf8' });
       if (r.status !== 0) console.warn('  ! could not shrink the song with afconvert, using it as is');
     }
     if (existsSync(out)) {
-      console.log(`  music: ${name} ${mb(size)} → AAC ${mb((await stat(out)).size)}`);
+      const mins = secs ? ` (${Math.floor(secs / 60)}:${String(Math.round(secs % 60)).padStart(2, '0')})` : '';
+      console.log(`  music: ${name}${mins} ${mb(size)} → ${label} ${mb((await stat(out)).size)}`);
       file = out; ext = '.m4a'; size = (await stat(out)).size;
     }
   } else console.log(`  music: ${name} ${mb(size)}`);

@@ -157,6 +157,10 @@ html[data-js] #static-card{display:none}
 .p-text p+p{margin-top:.75em}
 .ln{display:block;opacity:0;transform:translateY(10px);transition:opacity .9s ease var(--d,0s),transform .9s cubic-bezier(.2,.8,.2,1) var(--d,0s)}
 .page.revealed .ln{opacity:1;transform:none}
+.more{position:absolute;z-index:2;left:50%;bottom:34px;width:36px;height:36px;margin-left:-18px;border-radius:50%;border:1px solid rgba(192,108,122,.3);padding:0;background:rgba(255,250,246,.92);color:var(--rose2);display:grid;place-items:center;cursor:pointer;box-shadow:0 6px 14px -6px rgba(107,39,55,.45);opacity:0;pointer-events:none;transition:opacity .4s}
+.more.show{opacity:1;pointer-events:auto;animation:hint 1.8s ease-in-out infinite}
+.more svg{width:18px;height:18px}
+@keyframes hint{0%,100%{transform:translateY(0)}50%{transform:translateY(4px)}}
 .final-actions{display:flex;gap:12px;justify-content:center;flex-wrap:wrap;margin-top:.9em}
 .act{height:50px;min-width:50px;padding:0 15px;border-radius:25px;border:1px solid rgba(192,108,122,.4);background:linear-gradient(#fffdfb,#fbeee8);color:var(--wine);display:inline-flex;align-items:center;justify-content:center;gap:8px;font-size:1.1rem;font-weight:600;cursor:pointer;box-shadow:0 8px 18px -10px rgba(107,39,55,.45);transition:transform .2s,background .3s}
 .act:active{transform:scale(.95)}
@@ -825,7 +829,15 @@ function setupPages() {
     const end = tmp2.firstChild; end.classList.add('end');
     add(end, Math.min(d + step * 2, 3.5));
     inner.appendChild(body); paper.appendChild(inner); el.appendChild(paper); deck.appendChild(el);
-    return { el, paper, final: !!p.final, burst: false };
+    const more = h('button', 'more');
+    more.type = 'button';
+    more.setAttribute('aria-label', 'More');
+    more.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>';
+    more.addEventListener('click', () => inner.scrollBy({ top: inner.clientHeight * 0.7, behavior: RM ? 'auto' : 'smooth' }));
+    paper.appendChild(more);
+    const pg = { el, paper, inner, more, final: !!p.final, burst: false };
+    inner.addEventListener('scroll', () => updateMore(pg), { passive: true });
+    return pg;
   });
   dotsEl.textContent = '';
   dots = pages.map((_, i) => {
@@ -841,12 +853,17 @@ function setupPages() {
   setupSwipe();
   deck.classList.add('drag'); layout(0);
   requestAnimationFrame(() => requestAnimationFrame(() => deck.classList.remove('drag')));
-  addEventListener('resize', () => layout(0));
+  addEventListener('resize', () => { layout(0); pages.forEach(updateMore); });
   document.addEventListener('keydown', e => {
     if (current !== 'pages' || !noteLayer.hidden) return;
     if (e.key === 'ArrowRight') go(index + 1);
     else if (e.key === 'ArrowLeft') go(index - 1);
   });
+}
+// Bouncing arrow while a page has more text below (e.g. the buttons on a long final page).
+function updateMore(pg) {
+  const i = pg.inner;
+  pg.more.classList.toggle('show', i.scrollHeight - i.clientHeight - i.scrollTop > 12);
 }
 function layout(drag) {
   const w = deck.clientWidth + 24;
@@ -868,6 +885,7 @@ function go(i) {
   nextBtn.disabled = i === pages.length - 1;
   const pg = pages[i];
   if (!pg.el.classList.contains('revealed')) setTimeout(() => pg.el.classList.add('revealed'), 250);
+  updateMore(pg);
   FX.setMood(pg.final ? 1.6 : 1);
   if (pg.final && !pg.burst) {
     pg.burst = true;
